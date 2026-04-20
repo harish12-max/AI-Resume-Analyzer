@@ -8,29 +8,52 @@ import {
   signOut,
   updatePassword,
 } from "firebase/auth";
-import { deleteDoc, doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
 import { auth, db, ensureAuthPersistence } from "./firebase";
 
 export async function signup(name, email, password) {
   await ensureAuthPersistence();
   const credentials = await createUserWithEmailAndPassword(auth, email, password);
-  await setDoc(doc(db, "users", credentials.user.uid), {
+  
+  const userData = {
     userId: credentials.user.uid,
     name: name.trim(),
     email: email.trim(),
     createdAt: serverTimestamp(),
-  });
+  };
+  
+  await setDoc(doc(db, "users", credentials.user.uid), userData);
+  
+  // Also store in local storage
+  localStorage.setItem("userData", JSON.stringify({
+    ...userData,
+    createdAt: new Date().toISOString() // Convert timestamp for local storage
+  }));
+  
   return credentials.user;
 }
 
 export async function login(email, password) {
   await ensureAuthPersistence();
   const credentials = await signInWithEmailAndPassword(auth, email, password);
+  
+  // Fetch user data from firestore and store in local storage
+  const docRef = doc(db, "users", credentials.user.uid);
+  const docSnap = await getDoc(docRef);
+  if (docSnap.exists()) {
+    const data = docSnap.data();
+    if (data.createdAt?.toDate) {
+      data.createdAt = data.createdAt.toDate().toISOString();
+    }
+    localStorage.setItem("userData", JSON.stringify(data));
+  }
+  
   return credentials.user;
 }
 
 export async function logout() {
   await signOut(auth);
+  localStorage.removeItem("userData");
 }
 
 export function getCurrentUser() {
@@ -66,4 +89,5 @@ export async function deleteCurrentAccount(currentPassword) {
   await reauthenticateWithCredential(user, credential);
   await deleteDoc(doc(db, "users", user.uid));
   await deleteUser(user);
+  localStorage.removeItem("userData");
 }
